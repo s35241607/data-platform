@@ -3,32 +3,65 @@ version: 2
 sources:
   - name: erp
     description: >
-      ERP data replicated from OLTP to OLAP `erp` schema via
-      PostgreSQL native logical replication (Publisher/Subscriber).
+      ERP 資料，透過 PostgreSQL 原生 Logical Replication (CDC) 從 OLTP 同步到 OLAP 的 erp schema。
     database: dwh
     schema: erp
+    freshness:
+      warn_after:  {count: 6,  period: hour}
+      error_after: {count: 24, period: hour}
+    loaded_at_field: updated_at
+
     tables:
-      - name: customers
-        description: "Customer master data from ERP"
+      # ── Master Data ────────────────────────────────────────────
+      - name: product_categories
+        description: "產品分類階層（支援 parent_id 二層結構）"
+        loaded_at_field: created_at
         columns:
-          - name: customer_id
-            description: "UUID primary key"
+          - name: category_id
+            tests: [not_null, unique]
+          - name: category_code
+            tests: [not_null, unique]
+          - name: category_name
+            tests: [not_null]
+
+      - name: suppliers
+        description: "供應商主檔"
+        columns:
+          - name: supplier_id
+            tests: [not_null, unique]
+          - name: supplier_code
+            tests: [not_null, unique]
+          - name: supplier_name
+            tests: [not_null]
+          - name: supplier_tier
             tests:
               - not_null
-              - unique
+              - accepted_values:
+                  values: ['A', 'B', 'C', 'D']
+          - name: lead_time_days
+            tests: [not_null]
+          - name: payment_term_days
+            tests: [not_null]
+
+      - name: customers
+        description: "客戶主檔"
+        columns:
+          - name: customer_id
+            tests: [not_null, unique]
           - name: customer_code
             tests: [not_null, unique]
           - name: company_name
             tests: [not_null]
+          - name: customer_tier
+            tests:
+              - not_null
+              - accepted_values:
+                  values: ['VIP', 'Gold', 'Silver', 'Bronze']
           - name: is_active
-            tests: [not_null]
-          - name: created_at
-            tests: [not_null]
-          - name: updated_at
             tests: [not_null]
 
       - name: products
-        description: "Product master data from ERP"
+        description: "產品主檔，含採購參數（lead time、MOQ、reorder point）"
         columns:
           - name: product_id
             tests: [not_null, unique]
@@ -39,16 +72,30 @@ sources:
           - name: unit_price
             tests: [not_null]
 
-      - name: product_categories
-        description: "Product category hierarchy"
+      - name: warehouses
+        description: "倉庫主檔"
+        loaded_at_field: created_at
         columns:
-          - name: category_id
+          - name: warehouse_id
             tests: [not_null, unique]
-          - name: category_code
+          - name: warehouse_code
             tests: [not_null, unique]
 
+      # ── Inventory ──────────────────────────────────────────────
+      - name: inventory
+        description: "即時庫存（每產品每倉庫）"
+        loaded_at_field: last_updated_at
+        columns:
+          - name: inventory_id
+            tests: [not_null, unique]
+          - name: product_id
+            tests: [not_null]
+          - name: warehouse_id
+            tests: [not_null]
+
+      # ── Sales ──────────────────────────────────────────────────
       - name: orders
-        description: "Sales orders from ERP"
+        description: "銷售訂單主檔"
         columns:
           - name: order_id
             tests: [not_null, unique]
@@ -62,10 +109,16 @@ sources:
             tests:
               - not_null
               - accepted_values:
-                  values: ["draft", "confirmed", "processing", "shipped", "delivered", "cancelled", "returned"]
+                  values: ['draft', 'confirmed', 'processing', 'shipped', 'delivered', 'cancelled', 'returned']
+          - name: payment_status
+            tests:
+              - not_null
+              - accepted_values:
+                  values: ['unpaid', 'partial', 'paid', 'overdue', 'voided']
 
       - name: order_items
-        description: "Order line items from ERP"
+        description: "銷售訂單明細"
+        loaded_at_field: created_at
         columns:
           - name: order_item_id
             tests: [not_null, unique]
@@ -78,12 +131,67 @@ sources:
           - name: unit_price
             tests: [not_null]
 
-      - name: inventory
-        description: "Inventory levels per product and warehouse"
+      # ── Procurement ────────────────────────────────────────────
+      - name: purchase_orders
+        description: "採購單主檔"
         columns:
-          - name: inventory_id
+          - name: po_id
             tests: [not_null, unique]
+          - name: po_number
+            tests: [not_null, unique]
+          - name: supplier_id
+            tests: [not_null]
+          - name: order_date
+            tests: [not_null]
+          - name: status
+            tests:
+              - not_null
+              - accepted_values:
+                  values: ['draft', 'sent', 'confirmed', 'partial_received', 'fully_received', 'closed', 'cancelled']
+
+      - name: purchase_order_items
+        description: "採購單明細（含已收料量）"
+        loaded_at_field: created_at
+        columns:
+          - name: po_item_id
+            tests: [not_null, unique]
+          - name: po_id
+            tests: [not_null]
           - name: product_id
             tests: [not_null]
-          - name: warehouse_code
+          - name: quantity_ordered
+            tests: [not_null]
+
+      - name: goods_receipts
+        description: "收貨單主檔（GRN）"
+        columns:
+          - name: gr_id
+            tests: [not_null, unique]
+          - name: gr_number
+            tests: [not_null, unique]
+          - name: po_id
+            tests: [not_null]
+          - name: receipt_date
+            tests: [not_null]
+          - name: status
+            tests:
+              - not_null
+              - accepted_values:
+                  values: ['draft', 'confirmed', 'posted']
+
+      - name: goods_receipt_items
+        description: "收貨單明細（含驗收通過/退貨量）"
+        loaded_at_field: created_at
+        columns:
+          - name: gr_item_id
+            tests: [not_null, unique]
+          - name: gr_id
+            tests: [not_null]
+          - name: po_item_id
+            tests: [not_null]
+          - name: product_id
+            tests: [not_null]
+          - name: quantity_received
+            tests: [not_null]
+          - name: quantity_accepted
             tests: [not_null]

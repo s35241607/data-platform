@@ -1,49 +1,34 @@
 -- stg_erp__orders.sql
--- Staging model for ERP orders
-
-with source as (
-    select * from {{ source('erp', 'orders') }}
-),
-
-renamed as (
-    select
-        -- ids
-        order_id::uuid                      as order_id,
-        order_number,
-        customer_id::uuid                   as customer_id,
-
-        -- dates
-        order_date::date                    as order_date,
-        required_date::date                 as required_date,
-        shipped_date::date                  as shipped_date,
-
-        -- attributes
-        status,
-        sales_rep,
-        shipping_method,
-        shipping_address,
-        currency,
-        notes,
-
-        -- metrics
-        exchange_rate::numeric(10, 6)       as exchange_rate,
-        subtotal::numeric(15, 2)            as subtotal,
-        discount_amount::numeric(15, 2)     as discount_amount,
-        tax_amount::numeric(15, 2)          as tax_amount,
-        shipping_amount::numeric(15, 2)     as shipping_amount,
-        total_amount::numeric(15, 2)        as total_amount,
-
-        -- derived
-        case
-            when status in ('delivered', 'shipped', 'processing', 'confirmed')
-            then true
-            else false
-        end                                 as is_active_order,
-
-        -- timestamps
-        created_at::timestamptz             as created_at,
-        updated_at::timestamptz             as updated_at
-    from source
+-- 粒度：每筆銷售訂單（一行 = 一張訂單）
+WITH source AS (
+    SELECT * FROM {{ source('erp', 'orders') }}
 )
 
-select * from renamed
+SELECT
+    order_id,
+    order_number,
+    customer_id,
+    order_date,
+    required_date,
+    promised_date,
+    shipped_date,
+    delivered_date,
+    status::TEXT                                AS status,
+    payment_status::TEXT                        AS payment_status,
+    payment_due_date,
+    COALESCE(sales_rep, 'Unknown')              AS sales_rep,
+    COALESCE(sales_channel, 'Unknown')          AS sales_channel,
+    COALESCE(delivery_term, 'EXW')              AS delivery_term,
+    COALESCE(shipping_method, 'Unknown')        AS shipping_method,
+    COALESCE(shipping_address, '')              AS shipping_address,
+    currency,
+    exchange_rate,
+    subtotal,
+    COALESCE(discount_amount, 0)                AS discount_amount,
+    tax_amount,
+    COALESCE(shipping_amount, 0)                AS shipping_amount,
+    total_amount,
+    COALESCE(notes, '')                         AS notes,
+    created_at,
+    updated_at
+FROM source

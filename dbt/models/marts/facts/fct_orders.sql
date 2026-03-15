@@ -1,86 +1,87 @@
 -- fct_orders.sql
--- Kimball fact table: Sales Orders
--- Grain: one row per order
+-- 粒度：每筆銷售訂單（一行 = 一張訂單）
+-- 類型：Transaction Fact
+{{
+    config(
+        materialized='incremental',
+        unique_key='order_id',
+        on_schema_change='sync_all_columns'
+    )
+}}
 
-with orders as (
-    select * from {{ ref('stg_erp__orders') }}
+WITH orders AS (
+    SELECT * FROM {{ ref('stg_erp__orders') }}
+    {% if is_incremental() %}
+    WHERE updated_at > (SELECT MAX(updated_at) FROM {{ this }})
+    {% endif %}
 ),
 
-dim_customer as (
-    select customer_sk, customer_id
-    from {{ ref('dim_customer') }}
+customers AS (
+    SELECT customer_id, customer_sk FROM {{ ref('dim_customers') }}
 ),
 
-dim_date_order as (
-    select date_id, full_date
-    from {{ ref('dim_date') }}
-),
-
-dim_date_required as (
-    select date_id, full_date
-    from {{ ref('dim_date') }}
-),
-
-dim_date_shipped as (
-    select date_id, full_date
-    from {{ ref('dim_date') }}
-),
-
-order_item_agg as (
-    select
+order_items_agg AS (
+    SELECT
         order_id,
-        count(*)                        as line_item_count,
-        sum(quantity)                   as total_quantity
-    from {{ ref('stg_erp__order_items') }}
-    group by order_id
-),
-
-final as (
-    select
-        -- surrogate key
-        {{ dbt_utils.generate_surrogate_key(['o.order_id']) }}
-                                        as order_sk,
-
-        -- dimension foreign keys
-        dc.customer_sk,
-        dd_order.date_id                as order_date_id,
-        dd_required.date_id             as required_date_id,
-        dd_shipped.date_id              as shipped_date_id,
-
-        -- degenerate dimension (natural key on the fact)
-        o.order_id,
-        o.order_number,
-
-        -- attributes
-        o.status,
-        o.sales_rep,
-        o.shipping_method,
-        o.currency,
-        o.exchange_rate,
-
-        -- measures
-        o.subtotal,
-        o.discount_amount,
-        o.tax_amount,
-        o.shipping_amount,
-        o.total_amount,
-        coalesce(oia.line_item_count, 0) as line_item_count,
-        coalesce(oia.total_quantity, 0)  as total_quantity,
-
-        -- audit
-        o.created_at,
-        o.updated_at
-    from orders o
-    left join dim_customer dc
-        on o.customer_id = dc.customer_id
-    left join dim_date_order dd_order
-        on o.order_date = dd_order.full_date
-    left join dim_date_required dd_required
-        on o.required_date = dd_required.full_date
-    left join dim_date_shipped dd_shipped
-        on o.shipped_date = dd_shipped.full_date
-    left join order_item_agg oia
-        on o.order_id = oia.order_id
+        COUNT(*)                        AS line_count,
+        SUM(quantity)                   AS total_qty,
+        SUM(line_amount)                AS total_line_amount,
+        SUM(quantity * standard_cost)   AS total_standard_cost
+    FROM {{ ref('stg_erp__order_items') }}
+    GROUP BY order_id
 )
 
-select * from final
+SELECT
+    {{ dbt_utils.generate_surrogate_key(['o.order_id']) }}  AS order_sk,
+    o.order_id,
+    o.order_number,
+    o.customer_id,
+    c.customer_sk,
+    -- Date FKs (role-playing dim_date)
+    TO_CHAR(o.order_date, 'YYYYMMDD')::INT                AS order_date_id,
+    TO_CHAR(o.required_date, 'YYYYMMDD')::INT             AS required_date_id,
+    TO_CHAR(o.promised_date, 'YYYYMMDD')::INT             AS promised_date_id,
+    TO_CHAR(o.shipped_date, 'YYYYMMDD')::INT              AS shipped_date_id,
+    TO_CHAR(o.delivered_date, 'YYYYMMDD')::INT            AS delivered_date_id,
+    TO_CHAR(o.payment_due_date, 'YYYYMMDD')::INT          AS payment_due_date_id,
+    -- Degenerate dimensions
+    o.status,
+    o.payment_status,
+    o.sales_rep,
+    o.sales_channel,
+    o.delivery_term,
+    o.currency,
+    o.exchange_rate,
+    -- Facts (量化指標)
+    o.subtotal,
+    o.discount_amount,
+    o.tax_amount,
+    o.shipping_amount,
+    o.total_amount,
+    oi.line_count,
+    oi.total_qty,
+    COALESCE(oi.total_standard_cost, 0)                   AS total_standard_cost,
+    -- 毛利計算
+    o.total_amount - COALESCE(oi.total_standard_cost, 0)  AS gross_profit,
+    CASE
+        WHEN o.total_amount > 0
+        THEN ROUND((o.total_amount - COALESCE(oi.total_standard_cost, 0)) / o.total_amount, 4)
+        ELSE NULL
+    END                                                   AS gross_margin_rate,
+    -- 交期指標
+    CASE
+        WHEN o.delivered_date IS NULL OR o.required_date IS NULL THEN NULL
+        WHEN o.delivered_date <= o.required_date THEN TRUE
+        ELSE FALSE
+    END                                                   AS is_on_time_delivery,
+    CASE
+        WHEN o.delivered_date IS NULL OR o.required_date IS NULL THEN NULL
+        ELSE o.delivered_date - o.required_date
+    END                                                   AS delivery_delay_days,
+    o.created_at,
+    o.updated_at
+FROM orders AS o
+LEFT JOIN customers AS c
+    ON o.customer_id = c.customer_id
+LEFT JOIN order_items_agg AS oi
+    ON o.order_id = oi.order_id

@@ -54,7 +54,7 @@ models:
         tests: [not_null]
 
   # ─── Dimensions ──────────────────────────────────────────────────────────────
-  - name: dim_customer
+  - name: dim_customers
     description: >
       Customer dimension (SCD Type 1). Contains all active and historical customer
       master attributes from the ERP system.
@@ -68,7 +68,7 @@ models:
       - name: company_name
         tests: [not_null]
 
-  - name: dim_product
+  - name: dim_products
     description: >
       Product dimension (SCD Type 1). Contains product master data
       with category hierarchy denormalized.
@@ -140,5 +140,5 @@ models:
         tests: [not_null]
       - name: quantity
         tests: [not_null]
-      - name: line_total
+      - name: line_amount
         tests: [not_null]

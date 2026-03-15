@@ -11,17 +11,25 @@ description: dbt（data build tool）資深開發指南，涵蓋專案結構設�
 |------|--------|------|------|
 | Staging | `models/staging/` | `view` | 1:1 對應原始 source，清洗、重新命名、型別轉換 |
 | Intermediate | `models/intermediate/` | `ephemeral` / `view` | 可重用商業邏輯、複雜的跨表 JOIN |
-| Marts | `models/marts/` | `table` / `incremental` | 最終分析用表（dim_/fct_） |
+| Marts | `models/marts/` | `table` / `incremental` | 最終分析用表（dim/fct/brg/rpt/obt） |
 
 **核心原則**：Staging 只做格式整理，**不做** JOIN 或聚合。商業邏輯放在 Intermediate 或 Marts。
 
-## 命名規範
+## 完整命名規範
+
+詳細規則參見 [references/naming-conventions.md](references/naming-conventions.md)。
+
+快速索引：
 
 ```
-stg_<source>__<object>.sql      → stg_erp__orders.sql
-int_<business_logic>.sql        → int_order_items_enriched.sql
-dim_<name>.sql                  → dim_customer.sql
-fct_<name>.sql                  → fct_orders.sql
+stg_<source>__<object>     → stg_erp__orders
+int_<business_logic>       → int_order_items_enriched
+dim_<entity>               → dim_customer
+fct_<event>                → fct_orders
+brg_<entity_a>_<entity_b>  → brg_order_promotions
+rpt_<report_name>          → rpt_monthly_sales
+obt_<domain>               → obt_customer_360
+snap_<entity>              → snap_dim_customer （snapshots/）
 ```
 
 ## 必用函式
@@ -59,13 +67,13 @@ models:
 
 測試分層策略：
 - **Staging**: `not_null`, `unique`, `accepted_values`（確保來源資料品質）
-- **Marts**: `relationships`（外鍵完整性）, 核心指標的業務範圍測試
+- **Marts**: `relationships`（外鍵完整性），核心指標的業務範圍測試
 
 ## 常用指令速查
 
 ```bash
 dbt run                                    # 執行全部模型
-dbt run --select staging                   # 只執行 staging 层
+dbt run --select staging                   # 只執行 staging 層
 dbt run --select +fct_orders               # fct_orders 及其所有上游
 dbt run --select fct_orders+               # fct_orders 及其所有下游
 dbt test                                   # 執行所有測試
@@ -74,10 +82,13 @@ dbt build                                  # run + test 合併執行
 dbt docs generate && dbt docs serve        # 生成並查看資料血緣圖
 dbt source freshness                       # 檢查 source 資料新鮮度
 dbt compile                                # 只編譯不執行（用於 debug）
+dbt snapshot                               # 執行 SCD Type 2 快照
+dbt seed                                   # 載入靜態參考資料
 ```
 
 ## 參考文件
 
+- **完整命名規範**：查看 [references/naming-conventions.md](references/naming-conventions.md)
 - **進階主題**（增量模型、Macro、Snapshot、Seeds）：查看 [references/advanced.md](references/advanced.md)
 - **測試與文件的完整策略**：查看 [references/testing-and-docs.md](references/testing-and-docs.md)
 - **本專案的 profiles 與 targets 設定**：見專案根目錄的 `dbt/profiles.yml`

@@ -1,6 +1,6 @@
 ---
 name: kimball-dw-mastery
-description: Kimball 維度建模方法論（Star Schema 星狀模型）的資深設計指南。當使用者需要設計資料倉儲結構、定義事實表與維度表的 grain、處理 SCD（慢變維度）、或建立可供分析的資料集市時，使用此技能。
+description: Kimball 維度建模方法論（Star Schema 星狀模型）的資深設計指南。當使用者需要設計資料倉儲結構、定義事實表與維度表的 grain、處理 SCD（慢變維度）、或建立可供分析的資料集市（包含 Bridge Table、OBT、Report 模型）時，使用此技能。
 ---
 
 # Kimball 維度建模專家技能
@@ -14,6 +14,17 @@ description: Kimball 維度建模方法論（Star Schema 星狀模型）的資�
 
 > ⚠️ **粒度是最重要的決策**：設計為最細粒度，聚合容易，拆分幾乎不可能。
 
+## Marts 層模型類型總覽
+
+| 前綴 | 全名 | 用途 |
+|------|------|------|
+| `dim_` | Dimension | 描述性維表（客戶、產品、日期） |
+| `fct_` | Fact | 業務事件量化指標（訂單、點擊） |
+| `brg_` | Bridge | 解決多對多關係（訂單↔促銷） |
+| `rpt_` | Report | 為特定報表/BI 儀表板預聚合 |
+| `obt_` | One Big Table | 高度反正規化寬表（自助分析） |
+| `snap_` | Snapshot | SCD Type 2 歷史追蹤（放在 snapshots/） |
+
 ## 事實表（Fact Table）設計要點
 
 | 項目 | 規範 |
@@ -22,7 +33,7 @@ description: Kimball 維度建模方法論（Star Schema 星狀模型）的資�
 | FK | 每個維度對應一個 FK 欄位 |
 | 指標 | 數值型量化指標（`amount`, `quantity`, `duration`）|
 | 退化維度 | 訂單編號等單一屬性可直接放在事實表中 |
-| 不允許 | 維度的描述性屬性（如 customer_name）放入事實表 |
+| 不允許 | 維度的描述性屬性（如 `customer_name`）放入事實表 |
 
 ### 三種事實表類型
 
@@ -37,7 +48,7 @@ description: Kimball 維度建模方法論（Star Schema 星狀模型）的資�
 - **NULL 處理**：維度的 NULL 屬性替換為 `'Unknown'` 或 `'N/A'`，避免報表過濾出現問題
 - **Conformed Dimensions（一致性維度）**：`dim_date`、`dim_customer` 需跨多個事實表共用，確保報表口徑一致
 
-## 慢變維度（SCD，Slowly Changing Dimensions）
+## 慢變維度（SCD）
 
 | 類型 | 策略 | dbt 實作 |
 |------|------|----------|
@@ -45,26 +56,11 @@ description: Kimball 維度建模方法論（Star Schema 星狀模型）的資�
 | **Type 2** | 新增一行保留歷史（最常用） | dbt `snapshot`，加 `valid_from`, `valid_to`, `is_current` |
 | **Type 3** | 保留新舊兩個欄位（partial history） | 較少使用，加 `_previous` 欄位 |
 
-**Type 2 dbt Snapshot 範例**：
-```sql
-{% snapshot snap_customer %}
-  {{
-    config(
-      target_schema='snapshots',
-      unique_key='customer_id',
-      strategy='check',
-      check_cols=['tier', 'country']
-    )
-  }}
-  SELECT * FROM {{ source('erp', 'customers') }}
-{% endsnapshot %}
-```
+## Bridge / OBT / Report 模型
 
-## 常見特殊技巧
-
-- **Junk Dimension（垃圾維度）**：將多個低基數的 flag/status 欄位合併為一張維度表，避免事實表過寬
-- **Role-Playing Dimension（角色扮演維度）**：同一個 `dim_date` 以不同名稱 alias 多次使用（`order_date`, `ship_date`, `delivery_date`）
-- **Bridge Table（橋接表）**：解決多對多關係（如：一個訂單對應多個促銷活動）
+- **`brg_`**：放在 `marts/` 下，需同時加入 FK 兩側的主鍵作為複合 PK，詳見進階文件
+- **`rpt_`**：為 BI 工具預計算好的聚合模型，通常物化為 `table`，禁止下游再做 JOIN
+- **`obt_`**：將 dim/fct 全部 JOIN 進一張寬表，方便末端用戶自助查詢，適合現代雲端 DW
 
 ## 設計品質檢核清單
 
@@ -74,8 +70,10 @@ description: Kimball 維度建模方法論（Star Schema 星狀模型）的資�
 - [ ] `dim_date` 是否涵蓋所有時間維度？
 - [ ] 維度的 NULL 是否全部替換為 'Unknown'？
 - [ ] 跨事實表的共用維度是否已 Conformed？
+- [ ] Bridge table 是否有複合 PK 並加入 `unique` 測試？
+- [ ] OBT/RPT 是否僅作為最終消費層，不再被其他模型引用？
 
 ## 參考文件
 
-- **建模進階技巧與反模式**：查看 [references/advanced-modeling.md](references/advanced-modeling.md)
-- **本專案的 Star Schema 設計圖**：詳見 `dbt/models/` 目錄的 `sources.yml`
+- **進階建模技巧、反模式與本專案 Schema**：查看 [references/advanced-modeling.md](references/advanced-modeling.md)
+- **完整命名規範參考**：查看 dbt-mastery skill 的 [references/naming-conventions.md](../dbt-mastery/references/naming-conventions.md)

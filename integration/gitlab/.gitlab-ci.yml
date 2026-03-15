@@ -1,0 +1,92 @@
+# ============================================================
+# GitLab CI/CD Pipeline for Data Platform
+# ============================================================
+# Stages:
+#   lint    → dbt compile + sqlfluff lint
+#   test    → dbt test on CI schema
+#   deploy  → dbt run on OLAP (protected branches only)
+#
+# Required GitLab CI/CD Variables (set in project Settings > CI/CD):
+#   OLAP_POSTGRES_HOST       - OLAP PostgreSQL host
+#   OLAP_POSTGRES_PORT       - OLAP PostgreSQL port (5433)
+#   OLAP_POSTGRES_DB         - dwh
+#   DBT_POSTGRES_USER        - dbt
+#   DBT_POSTGRES_PASSWORD    - <secret>
+# ============================================================
+
+stages:
+  - lint
+  - test
+  - deploy
+
+variables:
+  DBT_PROJECT_DIR: "${CI_PROJECT_DIR}/dbt"
+  DBT_PROFILES_DIR: "${CI_PROJECT_DIR}/dbt"
+  PIP_CACHE_DIR: "$CI_PROJECT_DIR/.cache/pip"
+
+.python_base:
+  image: python:3.11-slim
+  before_script:
+    - pip install --quiet dbt-postgres sqlfluff sqlfluff-templater-dbt
+    - cd ${DBT_PROJECT_DIR} && dbt deps
+
+# ─── Lint ─────────────────────────────────────────────────────
+dbt-compile:
+  extends: .python_base
+  stage: lint
+  script:
+    - dbt compile --profiles-dir ${DBT_PROFILES_DIR} --target olap
+  artifacts:
+    paths:
+      - dbt/target/compiled/
+    expire_in: 1 hour
+
+sql-lint:
+  extends: .python_base
+  stage: lint
+  script:
+    - sqlfluff lint dbt/models/ --dialect postgres --templater dbt
+  allow_failure: true  # warning only; set to false to enforce
+
+# ─── Test ─────────────────────────────────────────────────────
+dbt-test-ci:
+  extends: .python_base
+  stage: test
+  script:
+    # Run against a CI-specific schema to avoid polluting production
+    - |
+      dbt run --profiles-dir ${DBT_PROFILES_DIR} \
+        --target olap \
+        --vars "{'ci_schema': 'ci_${CI_COMMIT_SHORT_SHA}'}"
+    - |
+      dbt test --profiles-dir ${DBT_PROFILES_DIR} \
+        --target olap
+  after_script:
+    # Cleanup CI schema
+    - |
+      psql "host=${OLAP_POSTGRES_HOST} port=${OLAP_POSTGRES_PORT} \
+            dbname=${OLAP_POSTGRES_DB} user=${DBT_POSTGRES_USER} \
+            password=${DBT_POSTGRES_PASSWORD}" \
+        -c "DROP SCHEMA IF EXISTS ci_${CI_COMMIT_SHORT_SHA} CASCADE"
+
+# ─── Deploy ───────────────────────────────────────────────────
+dbt-deploy:
+  extends: .python_base
+  stage: deploy
+  script:
+    - dbt run --profiles-dir ${DBT_PROFILES_DIR} --target olap
+    - dbt test --profiles-dir ${DBT_PROFILES_DIR} --target olap
+    - dbt docs generate --profiles-dir ${DBT_PROFILES_DIR} --target olap
+    # Optionally trigger DataHub ingestion
+    - pip install --quiet acryl-datahub
+    - datahub ingest -c ${CI_PROJECT_DIR}/infra/datahub/ingestion/dbt_manifest.yml
+  artifacts:
+    paths:
+      - dbt/target/manifest.json
+      - dbt/target/catalog.json
+    expire_in: 7 days
+  only:
+    - main
+    - master
+  environment:
+    name: production

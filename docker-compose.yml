@@ -1,0 +1,52 @@
+version: "3.9"
+
+# =============================================================
+# Data Platform Docker Compose
+# =============================================================
+services:
+  # ─── PostgreSQL OLTP (Source) ───────────────────────────────
+  dp-oltp:
+    image: postgres:16-alpine
+    container_name: data-platform-postgres-oltp
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: erp
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${OLTP_POSTGRES_PASSWORD:-postgres_oltp_password}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_oltp_data:/var/lib/postgresql/data
+      - ./infra/postgres-oltp/init:/docker-entrypoint-initdb.d:ro
+      - ./infra/postgres-oltp/postgresql.conf:/etc/postgresql/postgresql.conf:ro
+    command: ["postgres", "-c", "config_file=/etc/postgresql/postgresql.conf", "-c", "wal_level=logical"]
+    networks:
+      - data-platform
+
+  # ─── PostgreSQL OLAP (Warehouse) ────────────────────────────
+  dp-olap:
+    image: postgres:16-alpine
+    container_name: data-platform-postgres-olap
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: dwh
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${OLAP_POSTGRES_PASSWORD:-postgres_olap_password}
+    ports:
+      - "5439:5432"
+    volumes:
+      - postgres_olap_data:/var/lib/postgresql/data
+      - ./infra/postgres-olap/init:/docker-entrypoint-initdb.d:ro
+      - ./infra/postgres-olap/postgresql.conf:/etc/postgresql/postgresql.conf:ro
+    command: ["postgres", "-c", "config_file=/etc/postgresql/postgresql.conf"]
+    networks:
+      - data-platform
+
+networks:
+  data-platform:
+    name: data-platform
+    driver: bridge
+
+volumes:
+  postgres_oltp_data:
+  postgres_olap_data:

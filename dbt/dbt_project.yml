@@ -1,0 +1,60 @@
+name: "erp_dwh"
+version: "1.0.0"
+config-version: 2
+
+profile: "erp_dwh"
+
+model-paths: ["models"]
+analysis-paths: ["analyses"]
+test-paths: ["tests"]
+seed-paths: ["seeds"]
+macro-paths: ["macros"]
+snapshot-paths: ["snapshots"]
+
+target-path: "target"
+clean-targets:
+  - "target"
+  - "dbt_packages"
+
+# ─── Model configurations ──────────────────────────────────────
+models:
+  erp_dwh:
+    staging:
+      +schema: staging
+      +materialized: view
+      +tags: ["staging"]
+    intermediate:
+      +schema: intermediate
+      +materialized: ephemeral
+      +tags: ["intermediate"]
+    marts:
+      dimensions:
+        +schema: dwh
+        +materialized: table
+        +tags: ["dimension", "marts"]
+      facts:
+        +schema: dwh
+        +materialized: table
+        +tags: ["fact", "marts"]
+
+# ─── Seed configurations ────────────────────────────────────────
+seeds:
+  erp_dwh:
+    +schema: staging
+    erp:
+      product_categories:
+        +column_types:
+          category_id: integer
+
+# ─── Snapshot configurations ────────────────────────────────────
+snapshots:
+  erp_dwh:
+    +target_schema: snapshots
+    +strategy: timestamp
+    +updated_at: updated_at
+
+# ─── Variables ──────────────────────────────────────────────────
+vars:
+  # Date range for dim_date generation
+  dim_date_start: "2020-01-01"
+  dim_date_end: "2030-12-31"

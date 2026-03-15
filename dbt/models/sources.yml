@@ -1,0 +1,89 @@
+version: 2
+
+sources:
+  - name: erp
+    description: >
+      ERP data replicated from OLTP to OLAP `erp` schema via
+      PostgreSQL native logical replication (Publisher/Subscriber).
+    database: dwh
+    schema: erp
+    tables:
+      - name: customers
+        description: "Customer master data from ERP"
+        columns:
+          - name: customer_id
+            description: "UUID primary key"
+            tests:
+              - not_null
+              - unique
+          - name: customer_code
+            tests: [not_null, unique]
+          - name: company_name
+            tests: [not_null]
+          - name: is_active
+            tests: [not_null]
+          - name: created_at
+            tests: [not_null]
+          - name: updated_at
+            tests: [not_null]
+
+      - name: products
+        description: "Product master data from ERP"
+        columns:
+          - name: product_id
+            tests: [not_null, unique]
+          - name: product_code
+            tests: [not_null, unique]
+          - name: product_name
+            tests: [not_null]
+          - name: unit_price
+            tests: [not_null]
+
+      - name: product_categories
+        description: "Product category hierarchy"
+        columns:
+          - name: category_id
+            tests: [not_null, unique]
+          - name: category_code
+            tests: [not_null, unique]
+
+      - name: orders
+        description: "Sales orders from ERP"
+        columns:
+          - name: order_id
+            tests: [not_null, unique]
+          - name: order_number
+            tests: [not_null, unique]
+          - name: customer_id
+            tests: [not_null]
+          - name: order_date
+            tests: [not_null]
+          - name: status
+            tests:
+              - not_null
+              - accepted_values:
+                  values: ["draft", "confirmed", "processing", "shipped", "delivered", "cancelled", "returned"]
+
+      - name: order_items
+        description: "Order line items from ERP"
+        columns:
+          - name: order_item_id
+            tests: [not_null, unique]
+          - name: order_id
+            tests: [not_null]
+          - name: product_id
+            tests: [not_null]
+          - name: quantity
+            tests: [not_null]
+          - name: unit_price
+            tests: [not_null]
+
+      - name: inventory
+        description: "Inventory levels per product and warehouse"
+        columns:
+          - name: inventory_id
+            tests: [not_null, unique]
+          - name: product_id
+            tests: [not_null]
+          - name: warehouse_code
+            tests: [not_null]

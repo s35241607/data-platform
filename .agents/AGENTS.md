@@ -12,9 +12,24 @@
 - **位置**：`.agents/skills/dbt-mastery/SKILL.md`
 
 ### 2. kimball-dw-mastery
-- **職責**：資料倉儲架構設計、維度/事實表設計、SCD 處理
+- **職責**：資料倉儲架構設計、維度/事實表設計、SCD 處理、Bridge/OBT/Report 層設計
 - **觸發時機**：設計新的 dim/fct/brg/rpt/obt 模型結構，確認粒度與關聯
 - **位置**：`.agents/skills/kimball-dw-mastery/SKILL.md`
+
+### 3. postgres-tuning
+- **職責**：PostgreSQL 16 效能優化、Index 設計、EXPLAIN ANALYZE 解讀、Replication 監控
+- **觸發時機**：慢查詢、Index 設計、postgresql.conf 調整、CDC lag 監控
+- **位置**：`.agents/skills/postgres-tuning/SKILL.md`
+
+### 4. data-quality-mastery
+- **職責**：資料品質框架設計、dbt 測試策略、Source Freshness SLA、異常偵測規則
+- **觸發時機**：設計資料品質監控、定義 SLA、撰寫進階 dbt 測試
+- **位置**：`.agents/skills/data-quality-mastery/SKILL.md`
+
+### 5. sql-style-guide
+- **職責**：SQL Code Review、統一 CTE 格式、命名規範、dbt 模型 SQL 風格
+- **觸發時機**：需要 Review SQL 程式碼、確保風格一致性、建立團隊規範
+- **位置**：`.agents/skills/sql-style-guide/SKILL.md`
 
 ---
 
@@ -38,18 +53,6 @@
 
 ---
 
-## 🔮 建議未來擴充的 Agent Skills
-
-根據本專案的技術棧，以下是建議優先建立的額外技能：
-
-| 技能名稱 | 觸發場景 | 優先度 |
-|---------|---------|--------|
-| `postgres-tuning` | 查詢效能優化、Index 設計、EXPLAIN ANALYZE | 🔴 高 |
-| `data-quality-mastery` | 資料品質監控、異常偵測、SLA 定義 | 🟡 中 |
-| `cdc-replication` | PostgreSQL Logical Replication、訂閱管理、lag 監控 | 🟡 中 |
-| `sql-style-guide` | 統一 SQL 格式、CTE 規範、Review 準則 | 🟢 低 |
-
----
 
 ## ⚠️ 注意事項
 
